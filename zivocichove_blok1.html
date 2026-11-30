@@ -26,6 +26,18 @@
         const SKRIPT_URL = "https://script.google.com/macros/s/AKfycbxHhRFxVE_xZHk4Gnzc8g8Cv0k_1SwWuvGpiGMkQcEhIOB9oozzXJ-VPp_pacArYjOJ/exec";
 
         /*
+        UČITELSKÝ NÁHLED – místo kódu studenta zadej učitelské heslo.
+        V náhledu se nic neodesílá, nic se nezapisuje do tabulky
+        a prohlížeč se nezamkne. V kódu je uložen jen otisk (hash) hesla.
+        */
+        const UCITEL_HASH = "e73a34fb998a0cefc674685a4030b7b11c3f615a1da28255fd7cc06cb2f4484b";
+
+        const sha256 = async (text) => {
+            const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+            return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+        };
+
+        /*
         Volání skriptu technikou JSONP – obchází omezení prohlížeče
         na požadavky mezi doménami.
         */
@@ -428,7 +440,8 @@
             const [isSending, setIsSending] = useState(false);
             const [emailSent, setEmailSent] = useState(false);
             const [quizCompleted, setQuizCompleted] = useState(false);
-            
+            const [nahled, setNahled] = useState(false);
+
             // ⏱️ ČASOVAČ - nové state proměnné
             const totalTimeLimit = QUIZ_CONFIG.timePerQuestion * questions.length;
             const [timeLeft, setTimeLeft] = useState(totalTimeLimit);
@@ -460,7 +473,7 @@
 
             // 🔍 DETEKCE PŘEPÍNÁNÍ OKEN
             useEffect(() => {
-                if (!vstupOk || showResults || quizCompleted) return;
+                if (!vstupOk || showResults || quizCompleted || nahled) return;
 
                 const handleVisibilityChange = () => {
                     if (document.hidden) {
@@ -479,7 +492,7 @@
                     document.removeEventListener('visibilitychange', handleVisibilityChange);
                     window.removeEventListener('blur', handleBlur);
                 };
-            }, [vstupOk, showResults, quizCompleted]);
+            }, [vstupOk, showResults, quizCompleted, nahled]);
 
             // 🔒 ZÁKAZ KOPÍROVÁNÍ TEXTU
             useEffect(() => {
@@ -617,6 +630,19 @@
                 const kod = kodInput.trim();
                 if (!kod) { setVstupChyba('Zadej svůj kód.'); return; }
 
+                // Učitelský náhled – ověří se jen v prohlížeči, server se neptá
+                try {
+                    if (await sha256(kod) === UCITEL_HASH) {
+                        setNahled(true);
+                        setStudentJmeno('Náhled učitele');
+                        setStudentTrida('');
+                        setStartTime(Date.now());
+                        setTimeLeft(totalTimeLimit);
+                        setVstupOk(true);
+                        return;
+                    }
+                } catch (e) { /* bez crypto.subtle pokračuje běžné ověření */ }
+
                 if (!/^https:\/\//.test(SKRIPT_URL)) {
                     setVstupChyba('Kvíz zatím není propojen se serverem. Dej vědět učiteli.');
                     return;
@@ -655,7 +681,7 @@
             // ODESLÁNÍ VÝSLEDKŮ
             // ========================================
             const odesliVysledky = async () => {
-                if (emailSent || isSending) return;
+                if (emailSent || isSending || nahled) return;
 
                 setIsSending(true);
                 setChybaOdeslani('');
@@ -750,7 +776,7 @@
 
             // Výsledky se odešlou samy, jakmile je kvíz hotový
             useEffect(() => {
-                if (!showResults || !vstupOk || emailSent || isSending) return;
+                if (!showResults || !vstupOk || emailSent || isSending || nahled) return;
                 odesliVysledky();
             }, [showResults, vstupOk]);
 
@@ -912,7 +938,14 @@
                                 </div>
                             </div>
 
-                            {!emailSent && (
+                            {nahled && (
+                                <div className="bg-purple-50 border-2 border-purple-400 rounded-lg p-6 mb-6 text-center">
+                                    <p className="text-purple-800 font-semibold text-lg">👁️ Náhled učitele</p>
+                                    <p className="text-purple-700 text-sm mt-1">Nic se neodeslalo ani nezapsalo do tabulky. Stránku můžeš znovu načíst a projít kvíz znovu.</p>
+                                </div>
+                            )}
+
+                            {!emailSent && !nahled && (
                                 <div className="bg-blue-50 border-2 border-blue-300 rounded-lg p-6 mb-6">
                                     <h2 className="text-lg font-bold text-gray-800 mb-3">📤 Odeslání výsledků</h2>
                                     <p className="text-gray-700 mb-1">
@@ -1075,6 +1108,12 @@
                                     {currentQuestion + 1} / {questions.length}
                                 </span>
                             </div>
+
+                            {nahled && (
+                                <div className="bg-purple-100 border-2 border-purple-400 rounded-lg px-3 py-2 mb-4 text-sm font-semibold text-purple-800 text-center">
+                                    👁️ Náhled učitele – nic se neodesílá
+                                </div>
+                            )}
 
                             {/* 📏 PRAVIDLA BODOVÁNÍ – stejná jako ve velkých testech */}
                             <div className="bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 mb-4 text-sm text-gray-700">
